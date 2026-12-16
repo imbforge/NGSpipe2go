@@ -684,7 +684,9 @@ VARhelper.BWA <- function() {
 				 "singletons",                           #9
 				 "with mate mapped to a different chr$", #10
 				 "with mate mapped to a different chr \\(mapQ>=5\\)"),function(y) {   #11
-				 	as.numeric(gsub("(^\\d+).+","\\1",l[grep(y,l)])) # grep returns line number, then get the respective line ([]) and extract the first number out of it (gsub and replace the whole line with it)
+					g <- l[grep(y,l)] # grep returns line number, then get the respective line ([])
+				 	as.numeric(gsub("(^\\d+).+","\\1",g[grep("primary",g,invert=T)])) # remove "primary" hits, extract the first number out of it (gsub and replace the whole line with it)
+					# note: the number of "primary mapped" is a new and additional output line in new samtools versions which is grepped in addition when "mapped \\(" is grepped
 				 })	
 	})
 	
