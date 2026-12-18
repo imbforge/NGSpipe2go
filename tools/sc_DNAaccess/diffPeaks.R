@@ -4,7 +4,7 @@
 ## Who : Frank Rühle
 ## When: 06.06.2023
 ##
-## Script to identify differentially accessible peaks between all pairs of groups for each cluster and celltype.
+## Script to identify differentially accessible peaks per contrast for each cluster and celltype.
 ##
 ## Args:
 ## -----
@@ -27,14 +27,15 @@ parseArgs <- function(args,string,default=NULL,convert="as.character") {
 args <- commandArgs(T)
 projectdir    <- parseArgs(args,"project=") 
 resultsdir    <- parseArgs(args,"res=")   
+contrasts     <- parseArgs(args,"contrasts=")   
 assay2use     <- parseArgs(args,"assay=")   
 out           <- parseArgs(args,"outdir=") # output folder
 minCells      <- parseArgs(args,"minCells=", convert="as.numeric")
 clusterVar    <- parseArgs(args,"clusterVar=")
 CTannoSelected <- parseArgs(args,"CTannoSelected=")
-test2use      <- parseArgs(args,"test=")
-latentVars    <- parseArgs(args,"latentVars=")
-if(!test2use %in% c("LR", "negbinom", "poisson", "MAST")) {latentVars <- NULL}
+#test2use      <- parseArgs(args,"test=") # outdated for FindMarkers
+#latentVars    <- parseArgs(args,"latentVars=") # outdated for FindMarkers
+#if(!test2use %in% c("LR", "negbinom", "poisson", "MAST")) {latentVars <- NULL}
 
 runstr <- "Rscript diffPeaks.R [projectdir=projectdir]"
 
@@ -57,6 +58,7 @@ library(Seurat)
 library(Signac)
 library(uwot)
 library(openxlsx)
+library(DESeq2)
 
 # set options
 options(stringsAsFactors=FALSE)
@@ -65,136 +67,128 @@ addTaskCallback(function(...) {set.seed(100);TRUE})
 # check parameter
 print(paste("projectdir:", projectdir))
 print(paste("resultsdir:", resultsdir))
+print(paste("contrasts:", contrasts))
 print(paste("assay2use:", assay2use))
 print(paste("out:", out))
 print(paste("minCells:", minCells))
 print(paste("clusterVar:", clusterVar))
 print(paste("CTannoSelected:", CTannoSelected))
-print(paste("test2use:", test2use))
-print(paste("latentVars:", latentVars))
 
 
 # load sobj from previous module
 sobj <- readRDS(file = file.path(resultsdir, "sobj.RDS"))
 DefaultAssay(sobj) <- assay2use
+conts <- read.table(contrasts, sep="\t", header=T)
 
 
-# differential accessibility between pairs of samples per calculated per cluster
-sobj$Group_Cluster <- paste(sobj$group, sobj[[clusterVar]][,1], sep = "_")
-sobj$label <- sobj$Group_Cluster
-Idents(sobj) <- "label"
-
-grp_counts <- table(sobj$Group_Cluster)
-
-sample_pairs <- combn(sort(unique(sobj$group)), 2)
-da_groups_atac <- list()
-for (cl in sort(unique(sobj[[clusterVar]][,1]))) {
-  for (sp in 1:ncol(sample_pairs)) {
-    grp1 <- paste(sample_pairs[1, sp], cl, sep="_")
-    grp2 <- paste(sample_pairs[2, sp], cl, sep="_")
-    if (grp1 %in% names(grp_counts) && grp_counts[grp1] >= minCells && 
-        grp2 %in% names(grp_counts) && grp_counts[grp2] >= minCells) {
-      group_pair <- paste(grp1, grp2, sep = ".")
-      cat("Processing pair: ", group_pair)
-      da_groups_atac[[group_pair]] <- FindMarkers(
-        object = sobj,
-        assay = assay2use,
-        ident.1 = grp1,
-        ident.2 = grp2,
-        min.pct = 0.05,
-        test.use = test2use,
-        latent.vars = latentVars
-      )
-      cat(paste0(" (contains ", nrow(da_groups_atac[[group_pair]][da_groups_atac[[group_pair]]$p_val_adj < 0.05, ]), " peaks with adj p-val < 0.05)\n"))
-    }
-  }
-}
-
-# Save results
-if(length(da_groups_atac)>0) {
-  names(da_groups_atac) <- substr(names(da_groups_atac), 1, apply(data.frame(nchar(names(da_groups_atac)),31), 1, min))
-  openxlsx::write.xlsx(da_groups_atac, file = file.path(out, "peaks_diffacces_clusters.xlsx"), rowNames=T)
-}
-
-gc()
-
-
-
-## differential accessibility between pairs of samples per calculated per celltype
 
 # select the cell type annotation to be used in downstream analysis
 if(!is.null(CTannoSelected) && !is.na(CTannoSelected)) {
   switch(CTannoSelected,
          Seurat={ celltype <- "predicted.id" },
          Marker={ celltype <- "CTAnnotationSCType" },
-         stop(c("Don't find cell type annotation"))   
+         celltype <- NULL
   )
-  cat(paste0("We used the cell type annotation option '", CTannoSelected, "' for downstream analysis (i.e. annotation column '", celltype, "').\n"))  
-  
-
-  sobj$Group_Celltypes <- paste(sobj$group, sobj[[celltype]][,1], sep = "_")
-  sobj$label <- sobj$Group_Celltypes
-  Idents(sobj) <- "label"
-  
-  grp_counts <- table(sobj$Group_Celltypes)
-  
-  sample_pairs <- combn(sort(unique(sobj$group)), 2)
-  da_groups_atac_ct <- list()
-  for (cl in sort(unique(sobj[[celltype]][,1]))) {
-    for (sp in 1:ncol(sample_pairs)) {
-      grp1 <- paste(sample_pairs[1, sp], cl, sep="_")
-      grp2 <- paste(sample_pairs[2, sp], cl, sep="_")
-      if (grp1 %in% names(grp_counts) && grp_counts[grp1] >= minCells && 
-          grp2 %in% names(grp_counts) && grp_counts[grp2] >= minCells) {
-        group_pair <- paste(grp1, grp2, sep = ".")
-        cat("Processing pair: ", group_pair)
-        da_groups_atac_ct[[group_pair]] <- FindMarkers(
-          object = sobj,
-          assay = assay2use,
-          ident.1 = grp1,
-          ident.2 = grp2,
-          min.pct = 0.05,
-          test.use = test2use,
-          latent.vars = latentVars
-        )
-        cat(paste0(" (contains ", nrow(da_groups_atac_ct[[group_pair]][da_groups_atac_ct[[group_pair]]$p_val_adj < 0.05, ]), " peaks with adj p-val < 0.05)\n"))
-      }
-    }
-  }
-  
-  # Save results
-  library(openxlsx)
-  if(length(da_groups_atac_ct)>0) {
-    # sheetNames too long! Max length is 31 characters.
-    names(da_groups_atac_ct) <- gsub("Proliferating cell", "Prolif", names(da_groups_atac_ct)) 
-    names(da_groups_atac_ct) <- gsub("Proliferating radial glia", "PRG", names(da_groups_atac_ct))
-    names(da_groups_atac_ct) <- gsub("GABAergic neurons", "GABA neur", names(da_groups_atac_ct))
-    names(da_groups_atac_ct) <- gsub("Neural Progenitor cells", "n Prog", names(da_groups_atac_ct))
-    names(da_groups_atac_ct) <- gsub("Neuroepithelial cells", "Neuroepith", names(da_groups_atac_ct))
-    names(da_groups_atac_ct) <- gsub("Oligodendrocyte precursor cells", "ODC prec", names(da_groups_atac_ct))
-    names(da_groups_atac_ct) <- gsub("Dopaminergic neurons", "Dop neur", names(da_groups_atac_ct))
-    names(da_groups_atac_ct) <- gsub("Glutamatergic neurons", "Glutamat n", names(da_groups_atac_ct))
-    names(da_groups_atac_ct) <- gsub("Mature neurons", "Mature n", names(da_groups_atac_ct))
-    names(da_groups_atac_ct) <- gsub("Neuroblasts", "Neuroblast", names(da_groups_atac_ct))
-    names(da_groups_atac_ct) <- gsub("Non myelinating Schwann cells", "NMSC", names(da_groups_atac_ct))
-    names(da_groups_atac_ct) <- gsub("Radial glial cells", "Rad glia", names(da_groups_atac_ct))
-    names(da_groups_atac_ct) <- gsub("Radial glia", "Rad glia", names(da_groups_atac_ct))
-    names(da_groups_atac_ct) <- gsub("Oligodendrocyte", "ODC", names(da_groups_atac_ct))
-    
-    names(da_groups_atac_ct) <- substr(names(da_groups_atac_ct), 1, apply(data.frame(nchar(names(da_groups_atac_ct)),31), 1, min))
-    openxlsx::write.xlsx(da_groups_atac_ct, file = file.path(out, "peaks_diffacces_celltypes.xlsx"), rowNames=T)
-  }
-  
-  gc()
-
+  if(!is.null(celltype)) {cat(paste0("We used the cell type annotation option '", CTannoSelected, "' for downstream analysis (i.e. annotation column '", celltype, "').\n"))}  
 } else {
   cat("no cell type annotation selected")
+  celltype <- NULL
+}
+
+
+cat("### Differential accessibility analysis with cells aggregated per sample and per cluster/cell-type (min 20 cells per cluster and sample)\n")
+for(cVar in c(clusterVar, celltype)) {
+  
+  ## DAA per cell
+  # aggregate cells per sample and cluster
+  # No normalization for cell count during aggregation, 
+  # because DESeq2 normalizes raw counts with size factor.
+  pb <- AggregateExpression( 
+    sobj,
+    assays = assay2use,
+    slot = "counts",
+    group.by = c("sample", cVar),
+    return.seurat = FALSE
+  )[[assay2use]]
+  
+  
+  sobj$group_cluster <- paste(sobj$group, sobj[[cVar]][,1], sep = "_")
+  sobj$sample_cluster <- paste(sobj$sample, sobj[[cVar]][,1], sep = "_")
+  sobj$group_replicate <- paste(sobj$group, sobj$replicate, sep = "_")
+  sample_counts <- table(sobj$sample_cluster)
+  sample_group <- data.frame(sample=sobj$sample, group=sobj$group)
+  sample_group <- sample_group[!duplicated(sample_group),]
+  
+  for (i in 1:nrow(conts)) {
+    cn <- conts$contrast.name[i]
+    co <- conts$contrast[i]
+    co <- gsub("[//(//)]", "", co)
+    
+    da_results <- list()
+    for (cv in sort(unique(sobj[[cVar]][,1]))) {
+      
+      grp1 <- gsub("-.*$", "", co)
+      grp2 <- gsub("^.*-", "", co)
+      reps <- unique(sobj$group_replicate[sobj$group_cluster %in% paste(c(grp1,grp2), cv, sep="_")])
+      g_cv <- unique(sobj$group_cluster[sobj$group_cluster %in% paste(c(grp1,grp2), cv, sep="_")])
+      s_cv <- unique(sobj$sample_cluster[sobj$group_cluster %in% paste(c(grp1,grp2), cv, sep="_")])
+      
+      # check respective cluster for group==2, reps in both groups combined >=3 and min cell count per sample
+      if(length(g_cv)==2 && length(reps)>=3 && all(s_cv %in% names(sample_counts)) && all(sample_counts[s_cv] >= minCells)) {
+        cat(paste0("Processing cluster ", cv, " for contrast ", cn, "\n"))
+        
+        # select columns for current cluster cv; with colnames as s_cv)
+        cluster_pseudobulk_counts <- pb[, colnames(pb) %in% s_cv, drop = FALSE]
+        
+        # create metadata for DESeq2
+        sample_metadata <- data.frame(pb_id = factor(colnames(cluster_pseudobulk_counts)),
+                                      sample = factor(gsub(paste0("_", cv, "$"), "", colnames(cluster_pseudobulk_counts))))
+        sample_metadata$group <- factor(sample_group$group[match(sample_metadata$sample, sample_group$sample)])
+        sample_metadata$group_cv <- factor(paste(sample_metadata$group, cv, sep="_"))
+        
+        
+        # ATAC-Seq may show hundreds of thousands of peaks. Filter low-count peaks to reduce multiple testing burden: 
+        # min 10 counts in at least as many samples as the smallest group size
+        min_samples <- min(table(sample_metadata$group))
+        keep <- rowSums(cluster_pseudobulk_counts >= 10) >= min_samples
+        cluster_pseudobulk_counts <- cluster_pseudobulk_counts[keep, ]
+        print(paste("Kept", sum(keep), "of", length(keep), "peaks."))
+        
+        # run DESeq2
+        dds <- DESeq2::DESeqDataSetFromMatrix(
+          countData = cluster_pseudobulk_counts,
+          colData = sample_metadata,
+          design = ~ group # includes current cv only
+        )
+        
+        dds <- DESeq2::DESeq(dds)
+        da_res <- DESeq2::results(dds, independentFiltering=T, 
+                                  lfcThreshold = 0,
+                                  alpha = 0.05,
+                                  contrast = c("group", grp1, grp2),
+                                  format = "DataFrame")
+        
+        da_res <- as.data.frame(da_res) %>%
+          tibble::rownames_to_column(var = "name") %>%
+          dplyr::rename(log2FC = log2FoldChange) %>%
+          dplyr::arrange(padj)
+        
+        cat(paste0(nrow(da_res[!is.na(da_res$padj) & da_res$padj < 0.05, ]), " differentially accessible peaks with adj p-val < 0.05\n\n"))
+        da_results[[cv]] <- da_res
+        
+      }
+    }
+    # Save results per contrast
+    if(length(da_results)>0) {
+      names(da_results) <- substr(names(da_results), 1, apply(data.frame(nchar(names(da_results)),31), 1, min))
+      openxlsx::write.xlsx(da_results, file = file.path(resultsdir, paste0("diffPeaks_DESeq2_", cVar, "_", cn, ".xlsx")), rowNames=F)
+    }
+  }
 }
 
 
 #############################
 # save the sessionInformation and R image
 writeLines(capture.output(sessionInfo()),paste0(out, "/diffPeaks_info.txt"))
-#saveRDS(sobj, file = file.path(resultsdir, "sobj.RDS"))
-save(da_groups_atac, da_groups_atac_ct, file=paste0(out,"/diffPeaks.RData"))
+save(da_results, file=paste0(out,"/diffPeaks.RData"))
 
