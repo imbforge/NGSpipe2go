@@ -1,6 +1,6 @@
 diffExprSeurat = {
     doc title: "diffExprSeurat",
-        desc:  "Differential expression testing with Seurat between all pairs of groups for each cluster and celltype",
+        desc:  "Differential expression testing with Seurat per contrast for each cluster and celltype",
         constraints: "",
         bpipe_version: "tested with bpipe 0.9.9.8",
         author: "Frank Rühle"
@@ -11,12 +11,11 @@ diffExprSeurat = {
         (diffExprSeurat_vars.outdir             ? " outdir="             + diffExprSeurat_vars.outdir             : "") +
         (diffExprSeurat_vars.project            ? " project="            + diffExprSeurat_vars.project            : "") +
         (diffExprSeurat_vars.res                ? " res="                + diffExprSeurat_vars.res                : "") +
+        (diffExprSeurat_vars.contrasts          ? " contrasts="          + diffExprSeurat_vars.contrasts          : "") +
         (diffExprSeurat_vars.assay              ? " assay="              + diffExprSeurat_vars.assay              : "") +
         (diffExprSeurat_vars.minCells           ? " minCells="           + diffExprSeurat_vars.minCells           : "") +
         (diffExprSeurat_vars.clusterVar         ? " clusterVar="         + diffExprSeurat_vars.clusterVar         : "") +
         (diffExprSeurat_vars.CTannoSelected     ? " CTannoSelected="     + diffExprSeurat_vars.CTannoSelected     : "") +
-        (diffExprSeurat_vars.test               ? " test="               + diffExprSeurat_vars.test               : "") +
-        (diffExprSeurat_vars.latentVars         ? " latentVars="         + diffExprSeurat_vars.latentVars         : "") +
         (diffExprSeurat_vars.batchCorrection    ? " batchCorrection="    + diffExprSeurat_vars.batchCorrection    : "") +
         (diffExprSeurat_vars.extra              ? " "                    + diffExprSeurat_vars.extra              : "") 
 
